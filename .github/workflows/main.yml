@@ -29,17 +29,17 @@ jobs:
       run: |
         zig build
 
-    - name: Checkout history branch
+    - name: Configure git
       run: |
         git config --global user.name "jstrieb/github-stats"
         git config --global user.email "github-stats[bot]@jstrieb.github.io"
-        # Push generated files to the generated branch
-        git pull
-        git checkout generated || git checkout -b generated
 
     - name: Generate images
       run: |
-        ./zig-out/bin/github-stats
+        mkdir -p generated
+        ./zig-out/bin/github-stats \
+          --overview-output-file generated/overview.svg \
+          --languages-output-file generated/languages.svg
       env:
         ACCESS_TOKEN: ${{ secrets.ACCESS_TOKEN }}
         EXCLUDE_REPOS: ${{ secrets.EXCLUDE_REPOS }}
@@ -52,7 +52,8 @@ jobs:
 
     - name: Commit to the repo
       run: |
-        git add .
+        git add generated
         # Force the build to succeed, even if no files were changed
         git commit -m 'Update generated files' || true
-        git push --set-upstream origin generated
+        git pull --rebase
+        git push
