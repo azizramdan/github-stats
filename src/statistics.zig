@@ -22,6 +22,7 @@ const Repository = struct {
     lines_changed: u32,
     views: u32,
     private: bool,
+    is_fork: bool = false,
 
     pub fn deinit(self: @This(), allocator: std.mem.Allocator) void {
         allocator.free(self.name);
@@ -117,11 +118,19 @@ pub fn init(
     allocator: std.mem.Allocator,
     io: std.Io,
     max_retries: ?usize,
+    only_owned: bool,
+    exclude_forks: bool,
 ) !Statistics {
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
 
-    var self: Statistics = try getRepos(allocator, &arena, client);
+    var self: Statistics = try getRepos(
+        allocator,
+        &arena,
+        client,
+        only_owned,
+        exclude_forks,
+    );
     errdefer self.deinit(allocator);
     try self.getLinesChanged(&arena, io, client, max_retries);
     return self;
@@ -240,6 +249,8 @@ fn getReposByYear(
         result: *Statistics,
         seen: *std.StringHashMap(bool),
         repositories: *std.ArrayList(Repository),
+        only_owned: bool,
+        exclude_forks: bool,
     },
     year: usize,
     start_month: usize,
@@ -261,9 +272,13 @@ fn getReposByYear(
         \\      commitContributionsByRepository(maxRepositories: 100) {
         \\        repository {
         \\          nameWithOwner
+        \\          owner {
+        \\            login
+        \\          }
         \\          stargazerCount
         \\          forkCount
         \\          isPrivate
+        \\          isFork
         \\          languages(
         \\              first: 100,
         \\              orderBy: { direction: DESC, field: SIZE }
@@ -317,9 +332,11 @@ fn getReposByYear(
                 commitContributionsByRepository: []struct {
                     repository: struct {
                         nameWithOwner: []const u8,
+                        owner: struct { login: []const u8 },
                         stargazerCount: u32,
                         forkCount: u32,
                         isPrivate: bool,
+                        isFork: bool,
                         languages: ?struct {
                             edges: ?[]struct {
                                 size: u32,
@@ -382,6 +399,19 @@ fn getReposByYear(
         if (context.seen.get(raw_repo.nameWithOwner) orelse false) {
             std.log.debug(
                 "Skipping {s} (seen)",
+                .{raw_repo.nameWithOwner},
+            );
+            continue;
+        }
+        if (shouldSkip(
+            raw_repo.owner.login,
+            raw_repo.isFork,
+            context.user,
+            context.only_owned,
+            context.exclude_forks,
+        )) {
+            std.log.debug(
+                "Skipping {s} (not owned by user, or a fork)",
                 .{raw_repo.nameWithOwner},
             );
             continue;
@@ -475,6 +505,8 @@ fn getRepos(
     allocator: std.mem.Allocator,
     arena: *std.heap.ArenaAllocator,
     client: *HttpClient,
+    only_owned: bool,
+    exclude_forks: bool,
 ) !Statistics {
     var result: Statistics = .{
         .user = undefined,
@@ -530,6 +562,8 @@ fn getRepos(
             .result = &result,
             .seen = &seen,
             .repositories = &repositories,
+            .only_owned = only_owned,
+            .exclude_forks = exclude_forks,
         }, year, 0, 12);
     }
 
@@ -679,4 +713,38 @@ fn deepcopy(a: std.mem.Allocator, o: anytype) !@TypeOf(o) {
         .optional => if (o) |v| try deepcopy(a, v) else null,
         else => o,
     };
+}
+
+fn shouldSkip(
+    owner: []const u8,
+    is_fork: bool,
+    user: []const u8,
+    only_owned: bool,
+    exclude_forks: bool,
+) bool {
+    return (only_owned and !std.ascii.eqlIgnoreCase(owner, user)) or
+        (exclude_forks and is_fork);
+}
+
+test shouldSkip {
+    const testing = std.testing;
+    const user = "azizramdan";
+
+    // Defaults: nothing is filtered out.
+    try testing.expect(!shouldSkip("jstrieb", true, user, false, false));
+    try testing.expect(!shouldSkip(user, false, user, false, false));
+
+    // Owned repos are kept even with only_owned.
+    try testing.expect(!shouldSkip(user, false, user, true, false));
+    // Contributor repos outside the account are dropped.
+    try testing.expect(shouldSkip("EbookFoundation", false, user, true, false));
+    // Owner matching is case insensitive.
+    try testing.expect(!shouldSkip("AzizRamdan", false, user, true, false));
+
+    // Forks are dropped under exclude_forks, even when owned.
+    try testing.expect(shouldSkip(user, true, user, false, true));
+    try testing.expect(!shouldSkip(user, false, user, false, true));
+
+    // Both filters combine with OR.
+    try testing.expect(shouldSkip("EbookFoundation", true, user, true, true));
 }

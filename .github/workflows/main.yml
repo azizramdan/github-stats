@@ -42,9 +42,11 @@ jobs:
           --languages-output-file generated/languages.svg
       env:
         ACCESS_TOKEN: ${{ secrets.ACCESS_TOKEN }}
-        EXCLUDE_REPOS: ${{ secrets.EXCLUDE_REPOS }}
+        EXCLUDE_REPOS: "${{ secrets.EXCLUDE_REPOS }},azizramdan/github-stats"
         EXCLUDE_LANGS: ${{ secrets.EXCLUDE_LANGS }}
         EXCLUDE_PRIVATE: "false"
+        ONLY_OWNED: "true"
+        EXCLUDE_FORKS: "true"
         SILENT: "true"
         # TODO: Remove this when they get their API working again
         # https://github.com/orgs/community/discussions/192970

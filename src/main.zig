@@ -45,6 +45,8 @@ const Args = struct {
     exclude_repos: ?[]const u8 = null,
     exclude_langs: ?[]const u8 = null,
     exclude_private: bool = false,
+    only_owned: bool = false,
+    exclude_forks: bool = false,
     overview_output_file: ?[]const u8 = null,
     languages_output_file: ?[]const u8 = null,
     overview_template: ?[]const u8 = null,
@@ -227,6 +229,8 @@ pub fn main(init: std.process.Init) !void {
             allocator,
             io,
             args.max_retries,
+            args.only_owned,
+            args.exclude_forks,
         );
     } else unreachable;
     defer stats.deinit(allocator);
